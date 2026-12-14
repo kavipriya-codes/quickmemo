@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QuickMemo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--surface:#fff;--ink:#1b2430;--muted:#5d6b7c;--line:#d5dce4;--accent:#0f766e;--accent-ink:#fff;--pin:#f2c200;--danger:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#12171d;--surface:#1c232c;--ink:#e8edf2;--muted:#93a1b1;--line:#2c3642;--accent:#2dd4bf;--accent-ink:#06201d;--danger:#f97066;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{max-width:1000px;margin:0 auto;padding:20px 16px 80px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+h1{font-size:1.6rem;margin:0;letter-spacing:-.02em;flex:1}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;font-weight:500}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{color:var(--danger)}
+.search{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.tags{display:flex;gap:8px;overflow-x:auto;padding:12px 0}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;font-size:.9rem;color:var(--muted)}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+h2{font-size:1rem;margin:20px 0 10px;color:var(--muted);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.note{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px;min-height:120px;position:relative}
+.note.pinned{border-top:4px solid var(--pin)}
+.note h3{margin:0;font-size:1.05rem;padding-right:34px;overflow-wrap:anywhere}
+.note p{margin:0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+.note .t{display:flex;flex-wrap:wrap;gap:6px}
+.note .t span{font-size:.8rem;color:var(--accent);font-weight:500}
+.open{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:8px;flex:1}
+.open:focus-visible{outline:2px solid var(--accent)}
+.pinbtn{position:absolute;top:8px;right:8px;border:0;background:none;font-size:1.2rem;padding:4px 8px;color:var(--muted);border-radius:6px}
+.pinbtn[aria-pressed="true"]{color:var(--pin)}
+.empty{text-align:center;color:var(--muted);padding:48px 16px;border:1px dashed var(--line);border-radius:10px}
+.overlay{position:fixed;inset:0;background:rgba(10,14,20,.55);display:none;align-items:flex-end;justify-content:center;z-index:20}
+.overlay.on{display:flex}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:18px 16px;display:flex;flex-direction:column;gap:10px;max-height:92%;overflow:auto}
+@media(min-width:600px){.overlay{align-items:center}.sheet{border-radius:16px}}
+.sheet input,.sheet textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px}
+.sheet textarea{min-height:180px;resize:vertical}
+.row{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.row .sp{flex:1}
+label{font-size:.9rem;color:var(--muted)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:none;gap:14px;align-items:center;z-index:30}
+.toast.on{display:flex}
+.toast button{background:none;border:0;color:var(--pin);font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>QuickMemo</h1>
+    <button class="btn" id="exp">Export</button>
+    <button class="btn primary" id="new">New note</button>
+  </header>
+  <input class="search" id="q" type="search" placeholder="Search titles, text and tags" aria-label="Search notes">
+  <div class="tags" id="tags" role="group" aria-label="Filter by tag"></div>
+  <div id="list"></div>
+</div>
+
+<div class="overlay" id="ov">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Edit note">
+    <input id="ti" placeholder="Title" aria-label="Title" maxlength="120">
+    <textarea id="bo" placeholder="Write your note…" aria-label="Note text"></textarea>
+    <label for="tg">Tags, separated by commas</label>
+    <input id="tg" placeholder="study, ideas, todo">
+    <div class="row">
+      <button class="btn danger" id="del">Delete</button>
+      <span class="sp"></span>
+      <button class="btn" id="cancel">Cancel</button>
+      <button class="btn primary" id="save">Save note</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"><span id="tmsg"></span><button id="undo">Undo</button></div>
+
+<script>
+(function(){
+var KEY="quickmemo.notes.v1";
+var notes=[],activeTag=null,editId=null,lastDeleted=null,toastTimer=null;
+var $=function(id){return document.getElementById(id)};
+
+function load(){
+  try{var r=localStorage.getItem(KEY);if(r){var p=JSON.parse(r);if(Array.isArray(p)){notes=p;return}}}catch(e){}
+  var now=Date.now();
+  notes=[
+    {id:"n1",title:"Welcome to QuickMemo",body:"Tap a note to edit it. Use the star to pin it to the top, add tags to group notes, and search to find anything fast.",tags:["start"],pinned:true,updated:now},
+    {id:"n2",title:"Study plan",body:"Mon: algorithms\nTue: databases\nWed: project demo",tags:["study","todo"],pinned:false,updated:now-1000}
+  ];
+}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(notes))}catch(e){}}
+function uid(){return "n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function parseTags(s){var seen={};return s.split(",").map(function(t){return t.trim().toLowerCase()}).filter(function(t){if(!t||seen[t])return false;seen[t]=1;return true})}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+
+function card(n){
+  var c=el("article","note"+(n.pinned?" pinned":""));
+  var pin=el("button","pinbtn",n.pinned?"★":"☆");
+  pin.setAttribute("aria-pressed",n.pinned?"true":"false");
+  pin.setAttribute("aria-label",n.pinned?"Unpin note":"Pin note");
+  pin.onclick=function(){n.pinned=!n.pinned;persist();render()};
+  var open=el("button","open");
+  open.setAttribute("aria-label","Edit "+(n.title||"untitled note"));
+  open.appendChild(el("h3","",n.title||"Untitled"));
+  if(n.body)open.appendChild(el("p","",n.body));
+  if(n.tags.length){var t=el("div","t");n.tags.forEach(function(g){t.appendChild(el("span","","#"+g))});open.appendChild(t)}
+  open.onclick=function(){openEditor(n.id)};
+  c.appendChild(pin);c.appendChild(open);return c;
+}
+function section(title,arr){
+  var f=document.createDocumentFragment();
+  if(title)f.appendChild(el("h2","",title));
+  var g=el("div","grid");arr.forEach(function(n){g.appendChild(card(n))});f.appendChild(g);return f;
+}
+function render(){
+  var q=$("q").value.trim().toLowerCase();
+  var all={};notes.forEach(function(n){n.tags.forEach(function(t){all[t]=1})});
+  if(activeTag&&!all[activeTag])activeTag=null;
+  var tb=$("tags");tb.textContent="";
+  function chip(label,val){var b=el("button","chip",label);b.setAttribute("aria-pressed",activeTag===val?"true":"false");b.onclick=function(){activeTag=val;render()};tb.appendChild(b)}
+  chip("All notes",null);Object.keys(all).sort().forEach(function(t){chip("#"+t,t)});
+  var shown=notes.filter(function(n){
+    if(activeTag&&n.tags.indexOf(activeTag)<0)return false;
+    if(!q)return true;
+    return (n.title+" "+n.body+" "+n.tags.join(" ")).toLowerCase().indexOf(q)>=0;
+  }).sort(function(a,b){return b.updated-a.updated});
+  var pinned=shown.filter(function(n){return n.pinned}),rest=shown.filter(function(n){return !n.pinned});
+  var L=$("list");L.textContent="";
+  if(!shown.length){
+    L.appendChild(el("div","empty",notes.length?"No notes match. Try a different search or tag.":"No notes yet. Select New note to write your first one."));return;
+  }
+  if(pinned.length)L.appendChild(section("Pinned",pinned));
+  if(rest.length)L.appendChild(section(pinned.length?"Other notes":"",rest));
+}
+function openEditor(id){
+  editId=id;var n=notes.filter(function(x){return x.id===id})[0];
+  $("ti").value=n?n.title:"";$("bo").value=n?n.body:"";$("tg").value=n?n.tags.join(", "):"";
+  $("del").style.visibility=n?"visible":"hidden";
+  $("ov").classList.add("on");$("ti").focus();
+}
+function closeEditor(){$("ov").classList.remove("on");editId=null}
+function save(){
+  var title=$("ti").value.trim(),body=$("bo").value.trim();
+  if(!title&&!body){$("ti").focus();return}
+  var tags=parseTags($("tg").value),n=notes.filter(function(x){return x.id===editId})[0];
+  if(n){n.title=title;n.body=body;n.tags=tags;n.updated=Date.now()}
+  else notes.push({id:uid(),title:title,body:body,tags:tags,pinned:false,updated:Date.now()});
+  persist();closeEditor();render();
+}
+function toast(msg){
+  $("tmsg").textContent=msg;$("toast").classList.add("on");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){$("toast").classList.remove("on");lastDeleted=null},6000);
+}
+function remove(){
+  var i=notes.findIndex(function(x){return x.id===editId});if(i<0)return;
+  lastDeleted=notes.splice(i,1)[0];persist();closeEditor();render();toast("Note deleted");
+}
+$("new").onclick=function(){openEditor(null)};
+$("save").onclick=save;$("cancel").onclick=closeEditor;$("del").onclick=remove;
+$("undo").onclick=function(){if(lastDeleted){notes.push(lastDeleted);lastDeleted=null;persist();render()}$("toast").classList.remove("on")};
+$("q").oninput=render;
+$("ov").addEventListener("click",function(e){if(e.target===$("ov"))closeEditor()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeEditor()});
+$("exp").onclick=function(){
+  var blob=new Blob([JSON.stringify(notes,null,2)],{type:"application/json"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="quickmemo-notes.json";a.click();
+};
+load();render();
+})();
+</script>
+</body>
+</html>
